@@ -4,25 +4,14 @@ from aalpy.utils import load_automaton_from_file, save_automaton_to_file
 from aalpy.automata import MealyMachine, MealyState
 from aalpy.SULs import MealySUL
 from aalpy.base.SUL import CacheSUL
+from ExactWpMethod import RandomWpMethodEqOracle
 from aalpy.base import Oracle, SUL, DeterministicAutomaton
 from aalpy.learning_algs import run_Lsharp
-
+import time
 import sys
 import random
 import os
 import glob
-import pandas as pd
-import matplotlib.pyplot as plt
-# Add parent directory to path so we can import fingerprinting
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from fingerprinting.ErrorAwareWpMethod import ErrorAwareWpMethodEqOracle
-from fingerprinting.ErrorAwareSUL import ErrorAwareSUL
-from fingerprinting.ErrorAwareCacheSUL import ErrorAwareCacheSUL
-from fingerprinting.FingerprintingLSharp import run_Lsharp
-from fingerprinting.ErrorAwareLSharp import run_Error_Aware_Lsharp
-from fingerprinting.ErrorAwareBisimulations import error_bounded_bisimilarity
-import time
 import argparse
 
 def state_characterization_set(hypothesis, alphabet, state):
@@ -91,7 +80,7 @@ class RandomWpMethodEqOracle(Oracle):
     walk an element from the characterization set is added to the test case.
     """
 
-    def __init__(self, alphabet: list, sul: SUL, target, error_outputs, only_bisim_error=False, min_length=1, expected_length=5, num_tests=5000000):
+    def __init__(self, alphabet: list, sul: SUL, expected_states, min_length=1, expected_length=5, num_tests=5000000):
         """
         Args:
 
@@ -108,12 +97,10 @@ class RandomWpMethodEqOracle(Oracle):
         self.min_length = min_length
         self.expected_length = expected_length
         self.bound = num_tests
-        self.target = target
-        self.only_bisim_error = only_bisim_error
-        self.error_outputs = error_outputs
+        self.expected_states = expected_states
 
     def find_cex(self, hypothesis, cache = False):
-        if error_bounded_bisimilarity(self.target, hypothesis, self.error_outputs) is None:
+        if len(hypothesis.states) == self.expected_states:
             print("Early Stopping!")
             return None
         # fix for non-minimal intermediate hypothesis that can occur in KV
@@ -123,19 +110,12 @@ class RandomWpMethodEqOracle(Oracle):
 
         state_mapping = {s : state_characterization_set(hypothesis, self.alphabet, s) for s in hypothesis.states}
 
-        for i in range(self.bound):
+        for _ in range(self.bound):
             state = random.choice(hypothesis.states)
             input = state.prefix
             limit = self.min_length
             while limit > 0 or random.random() > 1 / (self.expected_length + 1):
-                if self.only_bisim_error or self.error_outputs == []:
-                    alp = self.alphabet
-                else:
-                    alp = [i for i in self.alphabet if not self.sul.cache.in_cache(input + (i,)) or (
-                    self.sul.cache.in_cache(input + (i,)) and self.sul.cache.in_cache(input + (i,))[-1] != "error")]
-                    if len(alp) == 0:
-                        break
-                letter = random.choice(alp)
+                letter = random.choice(self.alphabet)
                 input += (letter,)
                 limit -= 1
             if random.random() > 0.5:
@@ -149,16 +129,15 @@ class RandomWpMethodEqOracle(Oracle):
                 else:
                     continue
 
-            seq = input
-            out_hyp = hypothesis.compute_output_seq(
-                hypothesis.initial_state, seq)
-            if 'error' in out_hyp and not (self.only_bisim_error or self.error_outputs == []):
-                idx = out_hyp.index('error')
-                seq = seq[:idx+1]
-                out_hyp = out_hyp[:idx+1]
-            out_sul = self.sul.query(seq)
-            if tuple(out_hyp) != tuple(out_sul):
-                return seq
+            self.reset_hyp_and_sul(hypothesis)
+            for ind, letter in enumerate(input):
+                out_hyp = hypothesis.step(letter)
+                out_sul = self.sul.step(letter)
+                self.num_steps += 1
+
+                if out_hyp != out_sul:
+                    self.sul.post()
+                    return input[: ind + 1]
         return None
 
 def get_TLS_models():
@@ -167,7 +146,6 @@ def get_TLS_models():
     specifications = []
     classification = dict()
     counter = 0
-    sepseqs = set()
     folder_path = './TLS/'
     for filename in glob.iglob(folder_path + '**/*.dot', recursive=True):
         with open(filename, 'r') as f:
@@ -183,13 +161,7 @@ def get_TLS_models():
                     similar = True
                     classification[c].add(counter)
                     break
-                else:
-                    sepseqs.add(bisimilar(x, new_automaton,True))
-                    sepseq = bisimilar(x, new_automaton,True)
-                    print(f"filename {filename} - {n} : {sepseq} - {new_automaton.compute_output_seq(new_automaton.initial_state,sepseq)} - {x.compute_output_seq(x.initial_state,sepseq)}")
             if not similar:
-                print(f"-- filename {filename} --")
-                # print(new_automaton)
                 classification[counter] = {counter}
                 specifications.append((counter, new_automaton, filename))
 
@@ -197,8 +169,6 @@ def get_TLS_models():
             counter += 1
     for (repr_id, impl_class) in classification.items():
         print(f"impl class {repr_id} {impl_class}")
-    for s in sepseqs:
-        print(s)
     return implementations, specifications, classification, alphabet
 
 def experiment():
@@ -216,92 +186,9 @@ def experiment():
                                     extension_rule="SepSeq", separation_rule="ADS", return_data=True, max_learning_rounds=50, print_level=1)
             with open('./TLS/L#_results.csv','a') as f:
                 f.write(f"{name},randomWp,{len(classification[c])},{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
-                
-def error_experiment():
-    with open('./TLS/L#_error_results.csv','a') as f:
-        f.write(f"model,algorithm,eq_oracle,cop,tests,states,equivalent,learning_queries,learning_steps,eq_queries,eq_steps\n")
-    implementations, specifications, classification, alphabet = get_TLS_models()
-    error_outputs = [" ConnectionClosed"]
-    tests = 1000000
-    references = []
-    for s in range(1):
-        random.seed(s+10)
-        # for (c,m,name) in specifications:
-        #         sul = CacheSUL(MealySUL(m))
-        #         eq_oracle = RandomWpMethodEqOracle(alphabet, sul, m, [], num_tests=tests)
-
-        #         learned_mealy, info = run_Lsharp(alphabet, sul, eq_oracle, extension_rule="SepSeq", separation_rule="SepSeq", return_data=True, max_learning_rounds=50, print_level=2)
-                
-        #         with open('./TLS/L#_error_results.csv','a') as f:
-        #             f.write(f"{name},L#,RandomWp,{len(classification[c])},{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
-                    
-        # for (c,m,name) in specifications:
-        #         sul = CacheSUL(MealySUL(m))
-        #         eq_oracle = RandomWpMethodEqOracle(alphabet, sul, m, error_outputs, only_bisim_error=True, num_tests=tests)
-
-        #         learned_mealy, info = run_Lsharp(alphabet, sul, eq_oracle, extension_rule="SepSeq", separation_rule="SepSeq", return_data=True, max_learning_rounds=50, print_level=2)
-                
-        #         with open('./TLS/L#_error_results.csv','a') as f:
-        #             f.write(f"{name}_error,L#,RandomWp,{len(classification[c])},{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
-                
-        # for (c,m,name) in specifications:
-        #         sul = ErrorAwareSUL(m,error_outputs)
-        #         eq_oracle = RandomWpMethodEqOracle(alphabet, sul, m, error_outputs, num_tests=tests)
-
-        #         learned_mealy, info = run_Error_Aware_Lsharp(alphabet, sul, eq_oracle, reference=None, reference_type=None, automaton_type='mealy',
-        #                                 extension_rule="SepSeq", separation_rule="SepSeq", return_data=True, max_learning_rounds=50, print_level=2)
-                
-        #         with open('./TLS/L#_error_results.csv','a') as f:
-        #             f.write(f"{name}_error,EL#,ErrorRandomWp,{len(classification[c])},{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
-        
-        for (c,m,name) in specifications:
-            sul = ErrorAwareSUL(m,[])
-            ref = load_automaton_from_file(
-                            'TLSreference_presink_new.dot', automaton_type='mealy')
-            eq_oracle = ErrorAwareWpMethodEqOracle(alphabet, sul, ref, 2, None, None, True)
-
-            learned_mealy, info = run_Error_Aware_Lsharp(alphabet, sul, eq_oracle, reference=ref, reference_type="Sound", automaton_type='mealy',
-                                    extension_rule="SepSeq", separation_rule="SepSeq", return_data=True, max_learning_rounds=50, print_level=2)
-            print(name)
-            print(learned_mealy)
-            print(f"len learned {len(learned_mealy.states)} orig {len(m.states)}")
-            print(m)
-            references.append(learned_mealy)
-            
-            with open('./TLS/L#_error_results.csv','a') as f:
-                f.write(f"{name}_error,EL#,ErrorRandomWp,{len(classification[c])},{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
-    
-    # check if implementation is specifications or not
-    specifications = []
-    classification = dict()
-    sepseqs = set()
-    counter = 0
-    for i, r in enumerate(references):
-        similar = False
-        for (c, x, n) in specifications:
-            if bisimilar(x, r):
-                similar = True
-                classification[c].add(counter)
-                break
-            else:
-                sepseqs.add(bisimilar(x, r,True))
-                sepseq = bisimilar(x, r,True)
-                print(f"counter {c} - {n} : {sepseq} - {r.compute_output_seq(r.initial_state,sepseq)} - {x.compute_output_seq(x.initial_state,sepseq)}")
-        if not similar:
-            print(f"-- filename {c} --")
-            # print(new_automaton)
-            classification[counter] = {counter}
-            specifications.append((counter, r, c))
-
-        implementations.append((counter, r))
-        counter += 1
-    for (repr_id, impl_class) in classification.items():
-        print(f"impl class {repr_id} {impl_class}")
-    for s in sepseqs:
-        print(s)
 
 def evaluation():
-    df = pd.read_csv("./TLS/L#_error_results.csv")
+    df = pd.read_csv("./TLS/L#_results.csv")
     df['modelname'] = df['model'].apply(lambda x: x[6:-17])
     df['Inputs'] = 11
     df['Copies'] = df['cop']
@@ -310,41 +197,5 @@ def evaluation():
     df = df.groupby(['modelname']).mean(numeric_only=True)
     print(df.to_latex(columns=['modelname', 'states', 'Inputs', 'Copies', 'Learning Symbols', 'Testing Symbols'],float_format="%.0f" ))
 
-def error_evaluation():
-    df = pd.read_csv("./TLS/L#_error_results.csv")
-    df["learning_total"] = df["learning_queries"] + df["learning_steps"]
-    
-    def get_category(row):
-        if "error" in row["model"]:
-            if row["algorithm"] == "EL#":
-                return "EL# + ErrorRandomWp"
-            else:
-                return "L# + RandomWp (error)"
-        else:
-            return f"{row['algorithm']} + {row['eq_oracle']}"
-
-    df["category"] = df.apply(get_category, axis=1)
-
-    # Average over models per category
-    avg = (
-        df.groupby("category")["learning_total"]
-        .mean()
-        .sort_values()
-    )
-    print(avg)
-
-
-    plt.figure(figsize=(8, 5))
-    avg.plot(kind="bar")
-    plt.ylabel("Average Learning Queries + Learning Steps")
-    plt.xlabel("Algorithm / EQ Oracle")
-    plt.title("Average Learning Effort by Algorithm and EQ Oracle")
-    plt.xticks(rotation=30, ha="right")
-    plt.tight_layout()
-    
-    plt.savefig("learning_effort_average.png", dpi=300, bbox_inches="tight")
-    plt.close()
-    
-error_experiment()
-# error_evaluation()
-# get_TLS_models()
+experiment()
+evaluation()
