@@ -53,15 +53,10 @@ def run_Lsharp(alphabet: list, sul: SUL, eq_oracle: Oracle,
 
     ob_tree = ObservationTree(alphabet, sul, 'mealy', extension_rule, separation_rule)
 
-    if cache_and_non_det_check or samples is not None:
-        # Wrap the sul in the CacheSUL, so that all steps/queries are cached
-        # sul = CacheSUL(sul)
-        # eq_oracle.sul = sul
-
-        if samples:
-            for (input_seq, output_seq) in samples:
-                sul.cache.add_to_cache(input_seq, output_seq)
-                ob_tree.insert_observation(input_seq, output_seq)
+    if samples:
+        for (input_seq, output_seq) in samples:
+            sul.cache.add_to_cache(input_seq, output_seq)
+            ob_tree.insert_observation(input_seq, output_seq)
 
     start_time = time.time()
 
@@ -97,6 +92,7 @@ def run_Lsharp(alphabet: list, sul: SUL, eq_oracle: Oracle,
 
         # Pose Equivalence Query
         eq_query_start = time.time()
+        print(f"hyp size {len(hypothesis.states)}")
         cex = eq_oracle.find_cex(hypothesis)
         eq_query_time += time.time() - eq_query_start
 

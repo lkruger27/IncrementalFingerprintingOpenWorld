@@ -245,7 +245,6 @@ class RandomWpMethodEqOracle(Oracle):
         self.cache = []
 
     def find_cex(self, hypothesis, cache = False):
-
         if not hypothesis.characterization_set:
             hypothesis.characterization_set = hypothesis.compute_characterization_set()
             # fix for non-minimal intermediate hypothesis that can occur in KV
@@ -337,69 +336,3 @@ class RandomWordEqOracle(Oracle):
         if self.reset_after_cex:
             self.num_walks_done = 0
 
-
-class StatePrefixEqOracle(Oracle):
-    """
-    Equivalence oracle that achieves guided exploration by starting random walks from each state a walk_per_state
-    times. Starting the random walk ensures that all states are reached at least walk_per_state times and that their
-    surrounding is randomly explored. Note that each state serves as a root of random exploration of maximum length
-    rand_walk_len exactly walk_per_state times during learning. Therefore excessive testing of initial states is
-    avoided.
-    """
-    def __init__(self, alphabet: list, sul: SUL, walks_per_state=10, walk_len=12, depth_first=False):
-        """
-        Args:
-
-            alphabet: input alphabet
-
-            sul: system under learning
-
-            walks_per_state:individual walks per state of the automaton over the whole learning process
-
-            walk_len:length of random walk
-
-            depth_first:first explore newest states
-        """
-
-        super().__init__(alphabet, sul)
-        self.walks_per_state = walks_per_state
-        self.steps_per_walk = walk_len
-        self.depth_first = depth_first
-
-        self.freq_dict = dict()
-        self.cache = []
-
-    def find_cex(self, hypothesis, cache=False):
-
-        states_to_cover = []
-        for state in hypothesis.states:
-            if state.prefix is None:
-                state.prefix = hypothesis.get_shortest_path(hypothesis.initial_state, state)
-            if state.prefix not in self.freq_dict.keys():
-                self.freq_dict[state.prefix] = 0
-
-            states_to_cover.extend([state] * (self.walks_per_state - self.freq_dict[state.prefix]))
-
-        if self.depth_first:
-            # reverse sort the states by length of their access sequences
-            # first do the random walk on the state with longest access sequence
-            states_to_cover.sort(key=lambda x: len(x.prefix), reverse=True)
-        else:
-            random.shuffle(states_to_cover)
-
-        for state in states_to_cover:
-            self.freq_dict[state.prefix] = self.freq_dict[state.prefix] + 1
-
-            seq = state.prefix
-
-            for _ in range(self.steps_per_walk):
-                seq += (random.choice(self.alphabet),)
-
-            sul_out = self.sul.query(seq)
-            hyp_out = hypothesis.execute_sequence(hypothesis.initial_state,seq)
-            if cache:
-                self.cache.append((seq, sul_out))
-            if tuple(sul_out) != tuple(hyp_out):
-                return seq
-
-        return None

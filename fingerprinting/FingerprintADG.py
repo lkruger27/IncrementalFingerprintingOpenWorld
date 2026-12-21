@@ -1,4 +1,5 @@
 from collections import defaultdict
+import collections
 from aalpy.utils.ModelChecking import bisimilar
 
 
@@ -96,9 +97,9 @@ class Adg:
         # Partitions states in the block based on their output for a given sep_seq
         partition = defaultdict(list)
         for model in block:
-            output = tuple(model[1].compute_output_seq(model[1].initial_state, sep_seq_val))
-            if output is not None:
-                partition[output].append(model)
+            output = model[1].compute_output_seq(model[1].initial_state, sep_seq_val)
+            if output:
+                partition[tuple(output)].append(model)
         return partition
 
     def next_sep_seq(self, prev_outputs):

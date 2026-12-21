@@ -7,3 +7,4 @@ pycryptodome
 matplotlib
 jinja2
 numpy
+seaborn

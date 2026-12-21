@@ -1,22 +1,28 @@
+from aalpy.utils import load_automaton_from_file
+from aalpy.utils.ModelChecking import bisimilar
 from aalpy.utils import load_automaton_from_file, save_automaton_to_file
 from aalpy.automata import MealyMachine, MealyState
 from aalpy.SULs import MealySUL
 from aalpy.base.SUL import CacheSUL
-from ExactWpMethod import RandomWpMethodEqOracle
-from aalpy.oracles import PerfectKnowledgeEqOracle
 from aalpy.base import Oracle, SUL, DeterministicAutomaton
 from aalpy.learning_algs import run_Lsharp
-from aalpy.utils.ModelChecking import bisimilar
 
+import sys
 import random
 import os
 import glob
-from itertools import chain, product
+import pandas as pd
+import matplotlib.pyplot as plt
+# Add parent directory to path so we can import fingerprinting
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from aalpy.base.Oracle import Oracle
-from aalpy.base.SUL import SUL
-import random
-from random import shuffle, randint, choice
+from fingerprinting.ErrorAwareSUL import ErrorAwareSUL
+from fingerprinting.ErrorAwareCacheSUL import ErrorAwareCacheSUL
+from fingerprinting.FingerprintingLSharp import run_Lsharp
+from fingerprinting.ErrorAwareLSharp import run_Error_Aware_Lsharp
+from fingerprinting.ErrorAwareBisimulations import error_bounded_bisimilarity
+import time
+import argparse
 
 
 def state_characterization_set(hypothesis, alphabet, state):
@@ -85,7 +91,7 @@ class RandomWpMethodEqOracle(Oracle):
     walk an element from the characterization set is added to the test case.
     """
 
-    def __init__(self, alphabet: list, sul: SUL, expected_states, min_length=1, expected_length=5, num_tests=5000000):
+    def __init__(self, alphabet: list, sul: SUL, target, error_outputs, only_bisim_error=False, min_length=1, expected_length=5, num_tests=5000000):
         """
         Args:
 
@@ -102,10 +108,12 @@ class RandomWpMethodEqOracle(Oracle):
         self.min_length = min_length
         self.expected_length = expected_length
         self.bound = num_tests
-        self.expected_states = expected_states
+        self.target = target
+        self.only_bisim_error = only_bisim_error
+        self.error_outputs = error_outputs
 
     def find_cex(self, hypothesis, cache = False):
-        if len(hypothesis.states) == self.expected_states:
+        if error_bounded_bisimilarity(self.target, hypothesis, self.error_outputs) is None:
             print("Early Stopping!")
             return None
         # fix for non-minimal intermediate hypothesis that can occur in KV
@@ -115,12 +123,19 @@ class RandomWpMethodEqOracle(Oracle):
 
         state_mapping = {s : state_characterization_set(hypothesis, self.alphabet, s) for s in hypothesis.states}
 
-        for _ in range(self.bound):
+        for i in range(self.bound):
             state = random.choice(hypothesis.states)
             input = state.prefix
             limit = self.min_length
             while limit > 0 or random.random() > 1 / (self.expected_length + 1):
-                letter = random.choice(self.alphabet)
+                if self.only_bisim_error or self.error_outputs == []:
+                    alp = self.alphabet
+                else:
+                    alp = [i for i in self.alphabet if not self.sul.cache.in_cache(input + (i,)) or (
+                    self.sul.cache.in_cache(input + (i,)) and self.sul.cache.in_cache(input + (i,))[-1] != "error")]
+                    if len(alp) == 0:
+                        break
+                letter = random.choice(alp)
                 input += (letter,)
                 limit -= 1
             if random.random() > 0.5:
@@ -134,15 +149,16 @@ class RandomWpMethodEqOracle(Oracle):
                 else:
                     continue
 
-            self.reset_hyp_and_sul(hypothesis)
-            for ind, letter in enumerate(input):
-                out_hyp = hypothesis.step(letter)
-                out_sul = self.sul.step(letter)
-                self.num_steps += 1
-
-                if out_hyp != out_sul:
-                    self.sul.post()
-                    return input[: ind + 1]
+            seq = input
+            out_hyp = hypothesis.compute_output_seq(
+                hypothesis.initial_state, seq)
+            if 'error' in out_hyp and not (self.only_bisim_error or self.error_outputs == []):
+                idx = out_hyp.index('error')
+                seq = seq[:idx+1]
+                out_hyp = out_hyp[:idx+1]
+            out_sul = self.sul.query(seq)
+            if tuple(out_hyp) != tuple(out_sul):
+                return seq
         return None
 
 def experiment():
@@ -169,6 +185,52 @@ def experiment():
             with open('./SSH/L#_results.csv','a') as f:
                 f.write(f"{names[i]},randomWp,{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
 
+def error_experiment():
+    models = []
+    names = []
+    alphabet = ['UA_PK_NOK ', 'KEX30 ', 'SERVICE_REQUEST_AUTH ', 'SERVICE_REQUEST_CONN ', 'NEWKEYS ', 'CH_REQUEST_PTY ', 'CH_OPEN ', 'CH_DATA ', 'UA_PK_OK ', 'KEXINIT_PROCEED ', 'CH_CLOSE ', 'KEXINIT ', 'CH_EOF ']
+    
+    for file in (f for f in glob.glob("./SSH/*.dot") if not f.endswith("error.dot")):
+        mealy_machine = load_automaton_from_file(file, automaton_type='mealy')
+        models.append(mealy_machine)
+        names.append(file[:-4])
+        
+    error_outputs = [" NO_CONN "]
+    tests = 1000000
+    for s in range(10):
+        random.seed(s+10)
+        # for i in range(len(models)):
+        #     m = load_automaton_from_file(f"{names[i]}.dot", automaton_type='mealy')
+        #     sul = CacheSUL(MealySUL(m))
+        #     eq_oracle = RandomWpMethodEqOracle(alphabet, sul, m, [], num_tests=tests)
+
+        #     learned_mealy, info = run_Lsharp(alphabet, sul, eq_oracle, extension_rule="SepSeq", separation_rule="SepSeq", return_data=True, max_learning_rounds=50, print_level=2)
+            
+        #     with open('./SSH/L#_error_results.csv','a') as f:
+        #         f.write(f"{names[i]},RandomWp,{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
+         
+        # for i in range(len(models)):
+        #     m = load_automaton_from_file(f"{names[i]}_error.dot", automaton_type='mealy')
+        #     sul = CacheSUL(MealySUL(m))
+        #     eq_oracle = RandomWpMethodEqOracle(alphabet, sul, m, error_outputs, only_bisim_error=True, num_tests=tests)
+
+        #     learned_mealy, info = run_Lsharp(alphabet, sul, eq_oracle, extension_rule="SepSeq", separation_rule="SepSeq", return_data=True, max_learning_rounds=50, print_level=2)
+            
+        #     with open('./SSH/L#_error_results.csv','a') as f:
+        #         f.write(f"{names[i]}_error,RandomWp,{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
+    
+        for i in range(len(models)):
+            m = load_automaton_from_file(f"{names[i]}_error.dot", automaton_type='mealy')
+            sul = ErrorAwareSUL(m,error_outputs)
+            eq_oracle = RandomWpMethodEqOracle(alphabet, sul, m, error_outputs, num_tests=tests)
+
+            learned_mealy, info = run_Error_Aware_Lsharp(alphabet, sul, eq_oracle, reference=None, reference_type=None, automaton_type='mealy',
+                                    extension_rule="SepSeq", separation_rule="SepSeq", return_data=True, max_learning_rounds=50, print_level=2)
+            
+            with open('./SSH/L#_error_results.csv','a') as f:
+                f.write(f"{names[i]}_error,ErrorRandomWp,{tests},{info['automaton_size']},{len(m.states)==info['automaton_size']},{info['queries_learning']},{info['steps_learning']},{info['queries_eq_oracle']},{info['steps_eq_oracle']}\n")
+
+
 def evaluation():
     df = pd.read_csv("./SSH/L#_results.csv")
     df['Inputs'] = 13
@@ -178,8 +240,39 @@ def evaluation():
     df = df.groupby(['model']).mean(numeric_only=True)
     print(df.to_latex(columns=['model', 'states', 'Inputs', 'Copies', 'Learning Symbols', 'Testing Symbols'],float_format="%.0f" ))
 
-experiment()
-evaluation()
+def error_evaluation():
+    df = pd.read_csv("./SSH/L#_error_results.csv")
+    df["learning_total"] = df["learning_queries"] + df["learning_steps"]
+    
+    def get_category(row):
+        if "error" in row["model"]:
+            return "error" + f"{row['eq_oracle']}"
+        else:
+            return f"{row['eq_oracle']}"
+
+    df["category"] = df.apply(get_category, axis=1)
+
+    # Average over models per category
+    avg = (
+        df.groupby("category")["learning_total"]
+        .mean()
+        .sort_values()
+    )
+
+
+    plt.figure(figsize=(8, 5))
+    avg.plot(kind="bar")
+    plt.ylabel("Average Learning Queries + Learning Steps")
+    plt.xlabel("Algorithm / EQ Oracle")
+    plt.title("Average Learning Effort by Algorithm and EQ Oracle")
+    plt.xticks(rotation=30, ha="right")
+    plt.tight_layout()
+    
+    plt.savefig("learning_effort_average.png", dpi=300, bbox_inches="tight")
+    plt.close()
+    
+# error_experiment()
+error_evaluation()
         
         
 

@@ -1,15 +1,15 @@
 from aalpy.utils import load_automaton_from_file
 from aalpy.utils.ModelChecking import bisimilar
 from FingerprintingIngredients import identify_and_learn, adaptive_lsharp_learning, lsharp_learning
-
 from pathlib import Path
-import sys
 import os
 import glob
 import argparse
 import random
 
-def incremental_fingerprinting(dirt, implementations, specifications, algorithm, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm, print_mapping):
+from DelayedErrorAwareWpMethod import error_aware_bisimilarity
+
+def incremental_fingerprinting(dirt, implementations, specifications, algorithm, error_outputs, error_aware, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm, print_mapping):
     """ 
     General algorithm that runs IF, RAL# or RL# and keeps track of the specifications
     """
@@ -27,15 +27,16 @@ def incremental_fingerprinting(dirt, implementations, specifications, algorithm,
 
     info_dict['learned_models'] = 0
     for n, i in implementations:
+        print(f"Working on implementation {n}")
         if algorithm == 'IF':
             s, separating_queries, separating_symbols, conformance_queries, conformance_symbols, learning_queries, learning_symbols = identify_and_learn(
-                i, specifications, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm, budget=None)
-        elif method == 'AL#':
+                i, specifications, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm, None, error_outputs, error_aware)
+        elif algorithm == 'AL#':
             s, learning_queries, learning_symbols = adaptive_lsharp_learning(
-                i, specifications, oracle_type_conformance, budget)
+                i, specifications, oracle_type_conformance, None, error_outputs, error_aware)
         else:
             s, learning_queries, learning_symbols = lsharp_learning(
-                i, oracle_type_conformance, budget)
+                i, oracle_type_conformance, None, error_outputs, error_aware)
 
         if algorithm == 'IF':
             info_dict['total_separating_queries'] += separating_queries
@@ -44,7 +45,10 @@ def incremental_fingerprinting(dirt, implementations, specifications, algorithm,
             info_dict['total_conformance_symbols'] += conformance_symbols
         info_dict['total_learning_queries'] += learning_queries
         info_dict['total_learning_symbols'] += learning_symbols
-        info_dict['learned_models'] += (bisimilar(i, s) == True)
+        if error_aware == True:
+            info_dict['learned_models'] += (error_aware_bisimilarity(s,i, return_cex=True) is None)
+        else:
+            info_dict['learned_models'] += (bisimilar(i, s) == True)
 
         s_n = next(
             (s_n for (s_n, spec) in specifications if spec == s), None)
@@ -55,7 +59,7 @@ def incremental_fingerprinting(dirt, implementations, specifications, algorithm,
             mapping[n] = set()
 
     if algorithm == "IF":
-        print_learning_info_if(info_dict, dirt, implementations, specifications, algorithm, fingerprint_type,
+        print_learning_info_if(info_dict, dirt, implementations, specifications, algorithm, error_outputs, error_aware, fingerprint_type,
                                oracle_type_fingerprint, oracle_type_conformance, learning_algorithm)
     else:
         print_learning_info_not_if(info_dict, dirt, implementations,
@@ -67,6 +71,9 @@ def incremental_fingerprinting(dirt, implementations, specifications, algorithm,
 
 
 def get_models_in_dir(dir, specs=False):
+    """
+    Obtains the models from the directory
+    """
     models = []
     for filename in glob.iglob(dir + '**/*.dot', recursive=True):
         with open(filename, 'r') as f:
@@ -77,13 +84,13 @@ def get_models_in_dir(dir, specs=False):
     return models
 
 
-def print_learning_info_if(info: dict, dirt, implementations, specifications, algorithm, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm):
+def print_learning_info_if(info: dict, dirt, implementations, specifications, algorithm, error_outputs, error_aware, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm):
     """
     Print learning statistics when using the IF algorithm.
     """
     print('-----------------------------------')
     print(f'Learning Finished of {dirt} using {algorithm} with:')
-    print(f'  - Fingerprint Algorithm: {fingerprint_type},\n  - Fingerprint Conformance Check: {oracle_type_fingerprint},\n  - Learning Algorithm: {learning_algorithm},\n  - Learning Conformance Check: {oracle_type_conformance}.')
+    print(f'  - Error outputs: {error_outputs},\n  - Error-aware enabled: {error_aware},\n  - Fingerprint Algorithm: {fingerprint_type},\n  - Fingerprint Conformance Check: {oracle_type_fingerprint},\n  - Learning Algorithm: {learning_algorithm},\n  - Learning Conformance Check: {oracle_type_conformance}.')
     print('-----------------------------------')
     print('Accuracy')
     print(' # Number of Implementations          : {}'.format(len(implementations)))
@@ -152,13 +159,20 @@ def check_args(args):
 
 
 if __name__ == "__main__":
+    """
+    Parser the input arguments, checks the validity of the arguments and runs the experiment.
+    """
     parser = argparse.ArgumentParser("Example")
     parser.add_argument("implementations_directory",
                         help="Directory with the implementations.", type=str)
     parser.add_argument(
         "algorithm", help="Algorithm to use ('IF', 'RL#', 'RAL#').", type=str)
+    parser.add_argument(
+        "error_outputs", help="Error outputs, separated by commas.", type=lambda x: [item.strip().strip("'\"") for item in x.split(",")],)
     parser.add_argument("-specifications_directory",
                         help="Directory with the specifications.", type=str)
+    parser.add_argument(
+        "-error_aware", help="Delayed error-awareness.", type=str, default="True")
     parser.add_argument(
         "-fcq", help="Conformance checking algorithm to use after fingerprinting ('PerfectKnowledge', 'RandomWord1000', 'RandomWp100').", type=str, default='RandomWp100')
     parser.add_argument(
@@ -183,5 +197,5 @@ if __name__ == "__main__":
 
     print_mapping = args.print_mapping == "True"
     random.seed(args.x)
-    incremental_fingerprinting(args.implementations_directory, impls, specs,
-                               args.algorithm, args.fingerprint, args.fcq, args.lcq, args.learning, print_mapping)
+    error_aware = args.error_aware == "True"
+    incremental_fingerprinting(args.implementations_directory, impls, specs, args.algorithm, args.error_outputs, error_aware, args.fingerprint, args.fcq, args.lcq, args.learning, print_mapping)
