@@ -53,8 +53,6 @@ def get_opcua_models():
                 s for s in new_automaton.states
                 if s.prefix is not None
             ]
-            print(f"c {counter} n {filename}")
-            print(f"ch {new_automaton.compute_characterization_set()}")
 
             # check if implementation is specifications or not
             similar = False
