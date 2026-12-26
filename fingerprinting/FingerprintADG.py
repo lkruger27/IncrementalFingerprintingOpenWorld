@@ -4,6 +4,10 @@ from aalpy.utils.ModelChecking import bisimilar
 
 
 class AdgNode:
+    """
+    Node for the Adaptive Distinguishing Graph
+    """
+
     __slots__ = ['sep_seq', 'children', 'score', 'current_block']
 
     def __init__(self, sep_seq_val=None, children=None, score=0, current_block=None):
@@ -32,6 +36,11 @@ class AdgNode:
 
 
 class Adg:
+    """
+    Builds an Adaptive Distinguishing Graph containing separating sequences for a set of Mealy machines.
+    Each time 'next' is called, the separating sequence that distinguishes the most remaining Mealy machines is returned.
+    """
+
     def __init__(self, alphabet, current_block):
         self.initial_node = self.construct_adg(alphabet, current_block)
         self.current_node = self.initial_node
@@ -41,9 +50,10 @@ class Adg:
 
     def get_all_separating_sequences(self, current_block):
         all_sep_seqs = set()
-        for x in range(0,len(current_block)):
-            for y in range(x+1,len(current_block)):
-                sep_seq = tuple(bisimilar(current_block[x][1], current_block[y][1], return_cex=True))
+        for x in range(0, len(current_block)):
+            for y in range(x+1, len(current_block)):
+                sep_seq = tuple(
+                    bisimilar(current_block[x][1], current_block[y][1], return_cex=True))
                 all_sep_seqs.add(sep_seq)
         return all_sep_seqs
 
@@ -52,7 +62,8 @@ class Adg:
         if len(current_block) == 1:
             return AdgNode.create_leaf(current_block)
 
-        best_sep_seq, best_score = None, 0 #self.maximal_base_sep_seq(alphabet, current_block)
+        # self.maximal_base_sep_seq(alphabet, current_block)
+        best_sep_seq, best_score = None, 0
         best_children = None
 
         # The maximal apartness pairs is len(current block) - 1, for any current block, immediately return
@@ -61,13 +72,15 @@ class Adg:
 
         all_sep_seqs = self.get_all_separating_sequences(current_block)
         for sep_seq_val in all_sep_seqs:
-            sep_seq_partitions = self.partition_on_sepseq(current_block, sep_seq_val)
+            sep_seq_partitions = self.partition_on_sepseq(
+                current_block, sep_seq_val)
             u_i = sum(len(part) for part in sep_seq_partitions.values())
             sep_seq_score = 0
             children = {}
 
             for output, partition in sep_seq_partitions.items():
-                output_score, subtree = self.compute_output_subtree(alphabet, partition, u_i) 
+                output_score, subtree = self.compute_output_subtree(
+                    alphabet, partition, u_i)
                 sep_seq_score += output_score
                 children[output] = subtree
 
@@ -86,7 +99,8 @@ class Adg:
     def compute_output_subtree(self, alphabet, partition, u_i):
         # Computes and scores a subtree for a specific output partition
         output_subtree = self.construct_adg(alphabet, partition)
-        output_score = self.compute_score(len(partition), u_i, output_subtree.get_score())
+        output_score = self.compute_score(
+            len(partition), u_i, output_subtree.get_score())
         return output_score, output_subtree
 
     def compute_score(self, u_io, u_i, child_score):
@@ -97,7 +111,8 @@ class Adg:
         # Partitions states in the block based on their output for a given sep_seq
         partition = defaultdict(list)
         for model in block:
-            output = model[1].compute_output_seq(model[1].initial_state, sep_seq_val)
+            output = model[1].compute_output_seq(
+                model[1].initial_state, sep_seq_val)
             if output:
                 partition[tuple(output)].append(model)
         return partition

@@ -1,4 +1,4 @@
-aalpy==1.5.1
+aalpy==2.0.1
 pandas
 scapy>=2.4.5
 colorama

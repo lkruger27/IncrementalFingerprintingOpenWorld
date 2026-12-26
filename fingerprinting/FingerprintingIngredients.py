@@ -2,7 +2,7 @@ import random
 from aalpy.SULs import MealySUL
 from aalpy.base.SUL import CacheSUL
 from aalpy.oracles import PerfectKnowledgeEqOracle
-from FingerprintingOracles import WpMethodEqOracleK, BudgetRandomWpMethodEqOracle, RandomWpMethodEqOracle, RandomWordEqOracle
+from FingerprintingOracles import WpMethodEqOracleK, RandomWpMethodEqOracle, RandomWordEqOracle
 from FingerprintingAdaptiveLSharp import run_adaptive_Lsharp
 from FingerprintingLSharp import run_Lsharp
 from FingerprintADG import Adg
@@ -11,21 +11,17 @@ import re
 from ErrorAwareSUL import DelayedErrorAwareSUL
 from ErrorAwareCacheSUL import ErrorAwareCacheSUL
 from DelayedErrorAwareLSharp import run_Delayed_Error_Aware_Lsharp
-from DelayedErrorAwareWpMethod import DelayedErrorAwarePerfectKnowledgeEqOracle, DelayedErrorAwareBudgetRandomWpMethodEqOracle, DelayedErrorAwareRandomWordEqOracle, DelayedErrorAwareRandomWpMethodEqOracle, DelayedErrorAwareWpMethodEqOracleK, error_aware_bisimilarity
+from DelayedErrorAwareWpMethod import DelayedErrorAwarePerfectKnowledgeEqOracle, DelayedErrorAwareRandomWordEqOracle, DelayedErrorAwareRandomWpMethodEqOracle, DelayedErrorAwareWpMethodEqOracleK, error_aware_bisimilarity
 from DelayedErrorAwareAdaptiveLSharp import run_Delayed_Error_Aware_Adaptive_Lsharp
 
 
-def get_oracle(target, sul, oracle_type, m, budget=None, error_outputs=None, error_aware=False):
+def get_oracle(target, sul, oracle_type, error_outputs=None, error_aware=False):
     # Retrieves an oracle based on a string in oracle_type
     val = None
     if len(re.findall(r'\d+', oracle_type)) > 0:
         val = int(re.findall(r'\d+', oracle_type)[0])
 
-    if oracle_type == 'RandomWpBudget':
-        if error_aware:
-            return DelayedErrorAwareBudgetRandomWpMethodEqOracle(target.get_input_alphabet(), sul, target, budget, error_outputs, min_length=5, expected_length=8)
-        return BudgetRandomWpMethodEqOracle(target.get_input_alphabet(), sul, target, budget, min_length=5, expected_length=8)
-    elif "RandomWp" in oracle_type:
+    if "RandomWp" in oracle_type:
         if error_aware:
             return DelayedErrorAwareRandomWpMethodEqOracle(target.get_input_alphabet(), sul, error_outputs, walks_per_state=val, walk_len=5)
         return RandomWpMethodEqOracle(target.get_input_alphabet(), sul, walks_per_state=val, walk_len=5)
@@ -97,10 +93,10 @@ def separating_sequence_fingerprinting(sul, specifications):
     raise RuntimeError("Multiple models are valid after fingerprinting")
 
 
-def conformance_check(sul, implementation, specification, oracle_type, budget, error_outputs, error_aware):
+def conformance_check(sul, implementation, specification, oracle_type, error_outputs, error_aware):
     # Conformance test, return whether the model passes or not and the samples
     rebuild_oracle = get_oracle(
-        implementation, sul, oracle_type, specification.size, budget, error_outputs, error_aware)
+        implementation, sul, oracle_type, error_outputs, error_aware)
     if oracle_type != 'PerfectKnowledge':
         cex = rebuild_oracle.find_cex(specification, cache=True)
     else:
@@ -108,15 +104,16 @@ def conformance_check(sul, implementation, specification, oracle_type, budget, e
     return cex == None, rebuild_oracle
 
 
-def identify_and_learn(implementation, specifications, fingerprint_type, oracle_type1, oracle_type2, internal_method, budget, error_outputs=None, error_aware=False):
+def identify_and_learn(implementation, specifications, fingerprint_type, oracle_type1, oracle_type2, internal_method, error_outputs=None, error_aware=False):
     # 1. Perform fingerprinting
     # 2. Conformance test the fingerprinted model
     #       If 'pass': terminate
     #       Else: run adaptive learning with all specifications so far and initialize with OQs so far
-    # Everything uses the same cachedSUL
+    # Everything uses the same cached SUL
+    # Error-awareness is optional but can lead to skipped queries
     if error_aware:
         sul = ErrorAwareCacheSUL(
-            DelayedErrorAwareSUL(implementation, error_outputs))
+            DelayedErrorAwareSUL(implementation, error_outputs), error_outputs)
     else:
         sul = CacheSUL(MealySUL(implementation))
 
@@ -129,13 +126,13 @@ def identify_and_learn(implementation, specifications, fingerprint_type, oracle_
 
     if len(specifications) == 0:
         eq_oracle = get_oracle(implementation, sul,
-                               oracle_type2, implementation.size, budget, error_outputs=error_outputs, error_aware=error_aware)
+                               oracle_type2, error_outputs=error_outputs, error_aware=error_aware)
         if error_aware:
             s, data = run_Delayed_Error_Aware_Lsharp(implementation.get_input_alphabet(), sul, eq_oracle, error_outputs,
-                                                     extension_rule=None, separation_rule="SepSeq", return_data=True, print_level=0, budget=budget)
+                                                     extension_rule=None, separation_rule="SepSeq", return_data=True, print_level=0)
         else:
             s, data = run_Lsharp(implementation.get_input_alphabet(), sul, eq_oracle,
-                                 extension_rule=None, separation_rule="SepSeq", return_data=True, cache_and_non_det_check=False, print_level=0, budget=budget)
+                                 extension_rule=None, separation_rule="SepSeq", return_data=True, cache_and_non_det_check=False, print_level=0)
         learning_queries += count_and_reset_queries(sul)
         learning_symbols += count_and_reset_symbols(sul)
     else:
@@ -152,80 +149,74 @@ def identify_and_learn(implementation, specifications, fingerprint_type, oracle_
                     sul, specifications)
             separating_queries += count_and_reset_queries(sul)
             separating_symbols += count_and_reset_symbols(sul)
-            if budget is not None:
-                budget = budget - separating_queries - separating_symbols
         equiv = False
         if s:
             equiv, rebuild_oracle = conformance_check(
-                sul, implementation, s, oracle_type1, budget, error_outputs, error_aware)
+                sul, implementation, s, oracle_type1, error_outputs, error_aware)
             conformance_queries += count_and_reset_queries(sul)
             conformance_symbols += count_and_reset_symbols(sul)
             if oracle_type1 != 'PerfectKnowledge':
                 samples += rebuild_oracle.cache
-            if budget is not None:
-                budget = budget - conformance_queries - conformance_symbols
         if equiv == False:
             eq_oracle = get_oracle(implementation, sul,
-                                   oracle_type2, implementation.size, budget, error_outputs, error_aware=error_aware)
+                                   oracle_type2, error_outputs, error_aware=error_aware)
             if error_aware:
                 if internal_method == 'AL#':
                     s, data = run_Delayed_Error_Aware_Adaptive_Lsharp(implementation.get_input_alphabet(), sul, [s for (
-                        _, s) in specifications], eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", samples=samples, return_data=True, print_level=0, budget=budget)
+                        _, s) in specifications], eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", samples=samples, return_data=True, print_level=0)
                 else:
                     s, data = run_Delayed_Error_Aware_Lsharp(implementation.get_input_alphabet(
-                    ), sul, eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", samples=samples, return_data=True, print_level=0, budget=budget)
+                    ), sul, eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", samples=samples, return_data=True, print_level=0)
             else:
                 if internal_method == 'AL#':
                     s, data = run_adaptive_Lsharp(implementation.get_input_alphabet(), sul, [s for (_, s) in specifications], eq_oracle, extension_rule=None, separation_rule="SepSeq",
-                                                  rebuilding=True, state_matching="Approximate", samples=samples, cache_and_non_det_check=False, return_data=True, print_level=0, budget=budget)
+                                                  rebuilding=True, state_matching="Approximate", samples=samples, cache_and_non_det_check=False, return_data=True, print_level=0)
                 else:
                     s, data = run_Lsharp(implementation.get_input_alphabet(), sul, eq_oracle, extension_rule=None, separation_rule="SepSeq",
-                                         samples=samples, cache_and_non_det_check=False, return_data=True, print_level=0, budget=budget)
+                                         samples=samples, cache_and_non_det_check=False, return_data=True, print_level=0)
             learning_queries += count_and_reset_queries(sul)
             learning_symbols += count_and_reset_symbols(sul)
     return s, separating_queries, separating_symbols, conformance_queries, conformance_symbols, learning_queries, learning_symbols
 
 
-def adaptive_lsharp_learning(implementation, specifications, oracle_type, budget, error_outputs=None, error_aware=False):
+def adaptive_lsharp_learning(implementation, specifications, oracle_type, error_outputs=None, error_aware=False):
     # Run adaptive L# with all specifications so far
     if error_aware:
         sul = ErrorAwareCacheSUL(
-            DelayedErrorAwareSUL(implementation, error_outputs))
-        eq_oracle = get_oracle(implementation, sul, oracle_type,
-                               implementation.size, budget, error_outputs, error_aware=error_aware)
+            DelayedErrorAwareSUL(implementation, error_outputs), error_outputs)
+        eq_oracle = get_oracle(
+            implementation, sul, oracle_type, error_outputs, error_aware=error_aware)
         learned_mealy, data = run_Delayed_Error_Aware_Adaptive_Lsharp(implementation.get_input_alphabet(), sul, [s for (
-            _, s) in specifications], eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", rebuilding=True, state_matching="Approximate", samples=None, return_data=True, print_level=0, budget=budget)
+            _, s) in specifications], eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", rebuilding=True, state_matching="Approximate", samples=None, return_data=True, print_level=0)
         return learned_mealy, sul.num_queries, sul.num_steps
     else:
         sul = CacheSUL(MealySUL(implementation))
         eq_oracle = get_oracle(implementation, sul,
-                               oracle_type, implementation.size, budget)
+                               oracle_type)
         learned_mealy, data = run_adaptive_Lsharp(implementation.get_input_alphabet(), sul, [s for (
-            _, s) in specifications], eq_oracle, extension_rule=None, separation_rule="SepSeq", rebuilding=True, state_matching="Approximate", samples=None, cache_and_non_det_check=False, return_data=True, print_level=0, budget=budget)
+            _, s) in specifications], eq_oracle, extension_rule=None, separation_rule="SepSeq", rebuilding=True, state_matching="Approximate", samples=None, cache_and_non_det_check=False, return_data=True, print_level=0)
         return learned_mealy, sul.num_queries, sul.num_steps
 
 
-def lsharp_learning(implementation, oracle_type, budget, error_outputs=None, error_aware=False):
-    # Run adaptive L# with all specifications so far
+def lsharp_learning(implementation, oracle_type, error_outputs=None, error_aware=False):
+    # Run L# with all specifications so far
     if error_aware:
-        sul = ErrorAwareCacheSUL(
-            DelayedErrorAwareSUL(implementation, error_outputs))
-        eq_oracle = get_oracle(implementation, sul, oracle_type,
-                               implementation.size, budget, error_outputs, error_aware=error_aware)
+        sul = ErrorAwareCacheSUL(DelayedErrorAwareSUL(implementation, error_outputs), error_outputs)
+        eq_oracle = get_oracle(
+            implementation, sul, oracle_type, error_outputs, error_aware=error_aware)
         learned_mealy, data = run_Delayed_Error_Aware_Lsharp(implementation.get_input_alphabet(
-        ), sul, eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", return_data=True, print_level=0, budget=budget)
+        ), sul, eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", return_data=True, print_level=0)
         return learned_mealy, sul.num_queries, sul.num_steps
     else:
         sul = CacheSUL(MealySUL(implementation))
-        eq_oracle = get_oracle(implementation, sul,
-                               oracle_type, implementation.size, budget)
+        eq_oracle = get_oracle(implementation, sul, oracle_type)
         learned_mealy, data = run_Lsharp(implementation.get_input_alphabet(), sul, eq_oracle, extension_rule=None,
-                                         separation_rule="SepSeq", cache_and_non_det_check=False, return_data=True, print_level=0, budget=budget)
+                                         separation_rule="SepSeq", cache_and_non_det_check=False, return_data=True, print_level=0)
         return learned_mealy, sul.num_queries, sul.num_steps
 
 
 def shallow_fingerprint_if(implementations, specifications, classification, result_file, fingerprint_type, start_spec, oracle, seed):
-    # Algorithm for performing shallow fingerprinting (only use sepseqs with an inmutable set of specifications)
+    # Algorithm for performing shallow fingerprinting
     random.seed(seed)
     random.shuffle(specifications)
     random.shuffle(implementations)
@@ -242,8 +233,8 @@ def shallow_fingerprint_if(implementations, specifications, classification, resu
     for (i_id, i) in implementations:
 
         sul = CacheSUL(MealySUL(i))
-        eq_oracle = get_oracle(i, sul,
-                               oracle, i.size, budget=None, error_outputs=None, error_aware=False)
+        eq_oracle = get_oracle(
+            i, sul, oracle, error_outputs=None, error_aware=False)
 
         if fingerprint_type == "sep_seq":
             s, samples = separating_sequence_fingerprinting(
@@ -255,10 +246,10 @@ def shallow_fingerprint_if(implementations, specifications, classification, resu
         equiv = False
         if s:
             equiv, rebuild_oracle = conformance_check(
-                sul, i, s, oracle, budget=None, error_outputs=None, error_aware=False)
+                sul, i, s, oracle, error_outputs=None, error_aware=False)
         if equiv == False or s is None:
             s, data = run_adaptive_Lsharp(i.get_input_alphabet(), sul, [s for (_, s) in specifications], eq_oracle, extension_rule=None, separation_rule="SepSeq",
-                                          rebuilding=True, state_matching="Approximate", samples=samples, budget=None,  cache_and_non_det_check=False, return_data=True, print_level=0)
+                                          rebuilding=True, state_matching="Approximate", samples=samples,  cache_and_non_det_check=False, return_data=True, print_level=0)
             learning_queries += count_and_reset_queries(sul)
             learning_symbols += count_and_reset_symbols(sul)
         conformance_queries += count_and_reset_queries(sul)
@@ -275,18 +266,20 @@ def shallow_fingerprint_if(implementations, specifications, classification, resu
 
 
 def error_shallow_fingerprint_if(implementations, specifications, classification, result_file, fingerprint_type, start_spec, oracle, error_outputs, seed):
-    # Algorithm for performing shallow fingerprinting (only use sepseqs with an inmutable set of specifications)
+    # Algorithm for performing shallow fingerprinting with error outputs
     random.seed(seed)
     random.shuffle(specifications)
     random.shuffle(implementations)
     specs = specifications[:start_spec]
     specifications = []
+
+    # ensure the specifications contain only delayed error-aware models
     for s in specs:
-        sul = ErrorAwareCacheSUL(DelayedErrorAwareSUL(s[1], error_outputs))
-        eq_oracle = get_oracle(s[1], sul, 'PerfectKnowledge', s[1].size,
-                               budget=None, error_outputs=error_outputs, error_aware=True)
+        sul = ErrorAwareCacheSUL(DelayedErrorAwareSUL(
+            s[1], error_outputs), error_outputs)
+        eq_oracle = get_oracle(s[1], sul, 'PerfectKnowledge', error_aware=True)
         new_s, data = run_Delayed_Error_Aware_Lsharp(s[1].get_input_alphabet(
-        ), sul, eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", samples=[], return_data=True, print_level=0, budget=None)
+        ), sul, eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", samples=[], return_data=True, print_level=0)
         specifications.append((s[0], new_s))
 
     learned_models = 0
@@ -298,9 +291,10 @@ def error_shallow_fingerprint_if(implementations, specifications, classification
     conformance_queries = 0
     conformance_symbols = 0
     for (i_id, i) in implementations:
-        sul = ErrorAwareCacheSUL(DelayedErrorAwareSUL(i, error_outputs))
-        eq_oracle = get_oracle(i, sul,
-                               oracle, i.size, budget=None, error_outputs=error_outputs, error_aware=True)
+        sul = ErrorAwareCacheSUL(DelayedErrorAwareSUL(
+            i, error_outputs), error_outputs)
+        eq_oracle = get_oracle(
+            i, sul, oracle, error_outputs=error_outputs, error_aware=True)
 
         if fingerprint_type == "sep_seq":
             s, samples = separating_sequence_fingerprinting(
@@ -312,10 +306,10 @@ def error_shallow_fingerprint_if(implementations, specifications, classification
         equiv = False
         if s:
             equiv, rebuild_oracle = conformance_check(
-                sul, i, s, oracle, budget=None, error_outputs=error_outputs, error_aware=True)
+                sul, i, s, oracle, error_outputs=error_outputs, error_aware=True)
         if equiv == False or s is None:
             s, data = run_Delayed_Error_Aware_Adaptive_Lsharp(i.get_input_alphabet(), sul, [s for (
-                _, s) in specifications], eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", samples=samples, return_data=True, print_level=0, budget=None)
+                _, s) in specifications], eq_oracle, error_outputs, extension_rule=None, separation_rule="SepSeq", samples=samples, return_data=True, print_level=0)
             learning_queries += count_and_reset_queries(sul)
             learning_symbols += count_and_reset_symbols(sul)
         conformance_queries += count_and_reset_queries(sul)
@@ -333,7 +327,7 @@ def error_shallow_fingerprint_if(implementations, specifications, classification
 
 
 def shallow_fingerprint(implementations, specifications, classification, result_file, fingerprint_type, oracle_type, start_specs):
-    # Algorithm for performing shallow fingerprinting (only use sepseqs with an inmutable set of specifications)
+    # Algorithm for performing shallow fingerprinting
     learned_models = 0
     not_found = 0
     separating_queries = 0
@@ -368,15 +362,13 @@ def shallow_fingerprint(implementations, specifications, classification, result_
         file.write(f"SepSeq,-,-,{fingerprint_type},False,{separating_queries},{separating_symbols},{conformance_queries},{conformance_symbols},0,0,{learned_models},-,-,{len(specifications)},{start_specs},{not_found},None\n")
 
 
-def algorithm(implementations, specifications, method, fingerprint_type, oracle_type1, oracle_type2, copies=None, budget=None, error_outputs=None, error_aware=False, seed=0):
-    # General algorithm that runs IF, RAL# or RL# and keeps track of the specifications and misclassifications
-    if seed > 0:
-        implementations = implementations.copy()
-
-    # Deterministically shuffle
-    rng = random.Random(seed)
-    rng.shuffle(implementations)
+def algorithm(impls, specs, method, fingerprint_type, oracle_type1, oracle_type2, copies=None, error_outputs=None, error_aware=False, seed=0):
+    # General algorithm that runs IF, RAL#e or RL#e and keeps track of the specifications and misclassifications
     random.seed(seed)
+    implementations = impls.copy() 
+    specifications = specs.copy()
+    if seed > 0:
+        random.shuffle(implementations)
 
     total_separating_queries = 0
     total_separating_symbols = 0
@@ -392,24 +384,22 @@ def algorithm(implementations, specifications, method, fingerprint_type, oracle_
     learning_fp = 0
     matching_fp = 0
 
-    print(f"er aw {error_aware}")
-
     learned_models = 0
     for (i_id, i) in implementations:
         print(
             f"Working on implementation {i_id} with method {method} fingerprint {fingerprint_type} or1 {oracle_type1} or2 {oracle_type2} error_aware {error_aware}")
         if method == 'IF-AL#':
             s, separating_queries, separating_symbols, conformance_queries, conformance_symbols, learning_queries, learning_symbols = identify_and_learn(
-                i, specifications, fingerprint_type, oracle_type1, oracle_type2, 'AL#', budget, error_outputs, error_aware)
+                i, specifications, fingerprint_type, oracle_type1, oracle_type2, 'AL#', error_outputs, error_aware)
         elif method == 'IF-L#':
             s, separating_queries, separating_symbols, conformance_queries, conformance_symbols, learning_queries, learning_symbols = identify_and_learn(
-                i, specifications, fingerprint_type, oracle_type1, oracle_type2, 'L#', budget, error_outputs, error_aware)
+                i, specifications, fingerprint_type, oracle_type1, oracle_type2, 'L#', error_outputs, error_aware)
         elif method == 'AL#':
             s, learning_queries, learning_symbols = adaptive_lsharp_learning(
-                i, specifications, oracle_type2, budget, error_outputs, error_aware)
+                i, specifications, oracle_type2, error_outputs, error_aware)
         else:
             s, learning_queries, learning_symbols = lsharp_learning(
-                i, oracle_type2, budget, error_outputs, error_aware)
+                i, oracle_type2, error_outputs, error_aware)
 
         if 'IF' in method:
             total_separating_queries += separating_queries
@@ -436,7 +426,7 @@ def algorithm(implementations, specifications, method, fingerprint_type, oracle_
             matching_fp += (not cor)
         print(f"Working on implementation {i_id} with method {method} fingerprint {fingerprint_type} or1 {oracle_type1} or2 {oracle_type2} error_aware {error_aware} --> correct? {cor} / learned {learned_models} / OQs {separating_queries+conformance_queries+learning_queries}")
 
-    return f"{method},{oracle_type1},{oracle_type2},{fingerprint_type},{error_aware},{total_separating_queries},{total_separating_symbols},{total_conformance_queries},{total_conformance_symbols},{total_learning_queries},{total_learning_symbols},{learned_models},{learning_fp},{matching_fp},{len(specifications)},0,0,{budget}\n"
+    return f"{method},{oracle_type1},{oracle_type2},{fingerprint_type},{error_aware},{total_separating_queries},{total_separating_symbols},{total_conformance_queries},{total_conformance_symbols},{total_learning_queries},{total_learning_symbols},{learned_models},{learning_fp},{matching_fp},{len(specifications)},0,0\n"
 
 
 def count_and_reset_queries(sul):

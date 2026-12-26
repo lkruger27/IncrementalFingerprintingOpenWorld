@@ -8,24 +8,21 @@ class ErrorAwareCacheSUL(SUL):
     This multiset/cache is encoded as a tree.
     """
 
-    def __init__(self, sul: SUL, cache_type='tree'):
+    def __init__(self, sul: SUL, error_outputs, cache_type='tree'):
         super().__init__()
         self.sul = sul
         self.cache = ErrorAwareCacheTree()
+        self.error_outputs = error_outputs
 
     def query(self, word):
         """
         Performs a membership query on the SUL if and only if `word` is not a prefix of any trace in the cache.
         Before the query, pre() method is called and after the query post()
-        method is called. Each letter in the word (input in the input sequence) is executed using the step method.
+        method is called. 
 
-        Args:
-
-            word: membership query (word consisting of letters/inputs)
-
-        Returns:
-
-            list of outputs, where the i-th output corresponds to the output of the system after the i-th input
+        Each letter in the word (input in the input sequence) is executed using the step method.
+        If an error output is encountered, we do not pose the remainder of the input sequence but append 'error'.
+        These skipped inputs do not count towards the step count.
 
         """
         self.cache.reset()
@@ -35,7 +32,7 @@ class ErrorAwareCacheSUL(SUL):
             if out is None:
                 break
             seq.append(out)
-            if out == 'error':
+            if out in self.error_outputs:
                 cached_query = seq + \
                     ['error' for i in range(len(seq), len(word))]
                 self.num_cached_queries += 1
@@ -46,16 +43,25 @@ class ErrorAwareCacheSUL(SUL):
             return tuple(seq)
 
         # get outputs using default query method
-        out = self.sul.query(word)
+        seq = []
+        self.pre()
+        for letter in word:
+            out = self.step(letter)
+            self.num_steps += 1
+            seq.append(out)
+            if out in self.error_outputs:
+                seq = seq + \
+                    ['error' for i in range(len(seq), len(word))]
+                break
+        self.post()
+        self.num_queries += 1
 
         # add input/outputs to tree
         self.cache.reset()
-        for i, o in zip(word, out):
+        for i, o in zip(word, seq):
             self.cache.step_in_cache(i, o)
- 
-        self.num_queries += 1
-        self.num_steps += len(word)
-        return out
+
+        return seq
 
     def pre(self):
         """

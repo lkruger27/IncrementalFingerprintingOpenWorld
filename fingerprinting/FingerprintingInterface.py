@@ -11,7 +11,7 @@ from DelayedErrorAwareWpMethod import error_aware_bisimilarity
 
 def incremental_fingerprinting(dirt, implementations, specifications, algorithm, error_outputs, error_aware, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm, print_mapping):
     """ 
-    General algorithm that runs IF, RAL# or RL# and keeps track of the specifications
+    General algorithm that runs IF, RAL#e or RL#e and keeps track of the specifications
     """
     info_dict = dict()
     info_dict['total_separating_queries'] = 0
@@ -30,13 +30,13 @@ def incremental_fingerprinting(dirt, implementations, specifications, algorithm,
         print(f"Working on implementation {n}")
         if algorithm == 'IF':
             s, separating_queries, separating_symbols, conformance_queries, conformance_symbols, learning_queries, learning_symbols = identify_and_learn(
-                i, specifications, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm, None, error_outputs, error_aware)
+                i, specifications, fingerprint_type, oracle_type_fingerprint, oracle_type_conformance, learning_algorithm, error_outputs, error_aware)
         elif algorithm == 'AL#':
             s, learning_queries, learning_symbols = adaptive_lsharp_learning(
-                i, specifications, oracle_type_conformance, None, error_outputs, error_aware)
+                i, specifications, oracle_type_conformance, error_outputs, error_aware)
         else:
             s, learning_queries, learning_symbols = lsharp_learning(
-                i, oracle_type_conformance, None, error_outputs, error_aware)
+                i, oracle_type_conformance, error_outputs, error_aware)
 
         if algorithm == 'IF':
             info_dict['total_separating_queries'] += separating_queries
@@ -75,7 +75,7 @@ def get_models_in_dir(dir, specs=False):
     Obtains the models from the directory
     """
     models = []
-    for filename in glob.iglob(dir + '**/*.dot', recursive=True):
+    for filename in sorted(glob.iglob(dir + '**/*.dot', recursive=True)):
         with open(filename, 'r') as f:
             new_automaton = load_automaton_from_file(
                 filename, automaton_type='mealy')

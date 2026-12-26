@@ -69,13 +69,11 @@ class DelayedErrorAwareObservationTree:
         self.frontier_to_basis_dict = {}
         self.root = MealyNode()
         self.basis.append(self.root)
-                    
-                
+
         # Caches the separating sequences between basis states
         self.witness_cache = {}
         # Maps the basis states to hypothesis states
         self.states_dict = dict()
-
 
     ##### Functions related to the observation tree #####
 
@@ -83,12 +81,11 @@ class DelayedErrorAwareObservationTree:
         # Insert an observation into the tree using sequences of inputs and outputs
         if len(inputs) != len(outputs):
             raise ValueError("Inputs and outputs must have the same length.")
-        
+
         current_node = self.root
         for input_val, output_val in zip(inputs, outputs):
             current_node = current_node.extend_and_get(
                 input_val, output_val)
-
 
     def get_observation(self, inputs):
         # Retrieve the list of outputs based on a given input sequence
@@ -242,10 +239,10 @@ class DelayedErrorAwareObservationTree:
 
     def find_basis_candidates(self, new_frontier):
         # Returns the list of basis candidates for a new frontier state
-        return {
+        return [
             new_basis_state for new_basis_state in self.basis
             if not Apartness.states_are_apart(new_basis_state, new_frontier, self)
-        }
+        ]
 
     def explore_frontier(self, basis_state, inp):
         # Explores a specific frontier state (basis state + input) by passing a query to the SUL
@@ -268,7 +265,7 @@ class DelayedErrorAwareObservationTree:
             inputs = list(self.get_transfer_sequence(self.root, basis_state))
             inputs.append(inp)
             inputs.extend(witness)
-            
+
             outputs = self.sul.query(inputs)
             self.insert_observation(inputs, outputs)
 
@@ -361,7 +358,8 @@ class DelayedErrorAwareObservationTree:
                     continue
                 if successor and basis_state.get_output(input_val) in self.error_outputs:
                     self.states_dict[basis_state].transitions[input_val] = self.sink_state
-                    self.states_dict[basis_state].output_fun[input_val] = basis_state.get_output(input_val)
+                    self.states_dict[basis_state].output_fun[input_val] = basis_state.get_output(
+                        input_val)
                     continue
                 if successor and successor in self.frontier_to_basis_dict:
                     # set successor for frontier state

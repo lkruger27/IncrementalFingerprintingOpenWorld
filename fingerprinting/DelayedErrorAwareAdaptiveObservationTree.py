@@ -4,7 +4,6 @@ from aalpy.learning_algs.deterministic.Apartness import Apartness
 from aalpy.oracles.WpMethodEqOracle import state_characterization_set
 from aalpy.base import Automaton, SUL
 from aalpy.automata import Dfa, DfaState, MealyState, MealyMachine, MooreMachine, MooreState
-
 from DelayedErrorAwareObservationTree import DelayedErrorAwareObservationTree
 
 
@@ -16,7 +15,8 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
         The rebuild states counter counts the number of states found with rebuilding excluding the root
         The matching states counter counts the number of states found with match refinement and match separation (NOT prioritized separation)
         """
-        super().__init__(alphabet, sul, error_outputs, extension_rule, separation_rule, print_level)
+        super().__init__(alphabet, sul, error_outputs,
+                         extension_rule, separation_rule, print_level)
         self.references = references
         self.rebuild_states = 0
         self.matching_states = 0
@@ -41,17 +41,18 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
 
         if self.rebuilding:
             self.rebuild_obs_tree()
-            
+
         print(f"done rebuilding {len(self.new_basis)}")
 
         if self.state_matching == "Total":
-            self.state_matcher = TotalStateMatching(self.alphabet, self.combined_model)
+            self.state_matcher = TotalStateMatching(
+                self.alphabet, self.combined_model)
         elif self.state_matching == "Approximate":
-            self.state_matcher = ApproximateStateMatching(self.alphabet, self.combined_model)
+            self.state_matcher = ApproximateStateMatching(
+                self.alphabet, self.combined_model)
 
         if self.state_matching:
             self.state_matcher.initialize_matching(self)
-
 
     def build_hypothesis(self):
         """
@@ -64,13 +65,15 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
             else:
                 super().make_observation_tree_adequate()
             hypothesis = self.construct_hypothesis()
-            counter_example = Apartness.compute_witness_in_tree_and_hypothesis_states(self, self.root, hypothesis.initial_state)
+            counter_example = Apartness.compute_witness_in_tree_and_hypothesis_states(
+                self, self.root, hypothesis.initial_state)
 
             if not counter_example:
                 return hypothesis
 
             cex_outputs = self.get_observation(counter_example)
-            self.process_counter_example(hypothesis, counter_example, cex_outputs)
+            self.process_counter_example(
+                hypothesis, counter_example, cex_outputs)
 
     def make_observation_tree_adequate_matching(self):
         """
@@ -130,7 +133,8 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
         if inp in match[0].transitions:
             frontier_match = match[0].transitions[inp]
             identifiers = self.characterization_map[frontier_match]
-            self.identify_frontier_with_identifiers(frontier_state, identifiers)
+            self.identify_frontier_with_identifiers(
+                frontier_state, identifiers)
 
     def identify_frontier_with_identifiers(self, frontier_state, identifiers):
         """ 
@@ -141,7 +145,8 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
 
         for i in range(0, len(basis_candidates)):
             for j in range(i+1, len(basis_candidates)):
-                newest_basis_candidates = self.frontier_to_basis_dict.get(frontier_state)
+                newest_basis_candidates = self.frontier_to_basis_dict.get(
+                    frontier_state)
                 basis_one = basis_candidates[i]
                 basis_two = basis_candidates[j]
 
@@ -214,10 +219,11 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
                     continue
 
                 witness = self.find_distinguishing_seq_partial(self.combined_model,
-                    ref_state_one, ref_state_two, self.alphabet)
+                                                               ref_state_one, ref_state_two, self.alphabet)
                 if witness is None:
                     continue
-                inputs = list(self.get_transfer_sequence(self.root, basis_state))
+                inputs = list(self.get_transfer_sequence(
+                    self.root, basis_state))
                 inputs.extend(witness)
                 outputs = self.sul.query(inputs)
                 self.insert_observation(inputs, outputs)
@@ -266,14 +272,15 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
                 if basis_state not in self.frontier_to_basis_dict[frontier_state]:
                     continue
                 if Apartness.compute_witness_in_tree_and_hypothesis_states(
-                    self, frontier_state, frontier_match):
+                        self, frontier_state, frontier_match):
                     continue
 
                 witness = Apartness.compute_witness_in_tree_and_hypothesis_states(
                     self, basis_state, frontier_match)
                 if witness is None:
                     continue
-                inputs = list(self.get_transfer_sequence(self.root, frontier_state))
+                inputs = list(self.get_transfer_sequence(
+                    self.root, frontier_state))
                 inputs.extend(witness)
                 outputs = self.sul.query(inputs)
                 self.insert_observation(inputs, outputs)
@@ -312,7 +319,6 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
             for input_val, output_val in zip(inputs, outputs):
                 current_node = current_node.extend_and_get(
                     input_val, output_val)
-
 
     def extend_node_and_update_matching(self, inputs, outputs):
         """ 
@@ -378,7 +384,7 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
         for basis_state_one in self.new_basis:
             for inp in self.alphabet:
                 frontier_state_access = self.get_transfer_sequence(self.root,
-                    basis_state_one) + (inp,)
+                                                                   basis_state_one) + (inp,)
                 frontier_state = basis_state_one.get_successor(inp)
                 if self.get_successor(frontier_state_access) in self.new_basis:
                     continue
@@ -393,7 +399,8 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
         Find a separating sequence that separates the frontier and basis state
         """
         for basis_state in self.new_basis:
-            basis_state_access = self.get_transfer_sequence(self.root,basis_state)
+            basis_state_access = self.get_transfer_sequence(
+                self.root, basis_state)
             for reference_id in range(0, len(self.references)):
                 reference = self.references[reference_id]
                 if (basis_state_access not in self.prefixes_map[reference_id]) or (frontier_state_access not in self.prefixes_map[reference_id]):
@@ -401,14 +408,16 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
                 if frontier_state and Apartness.compute_witness(basis_state, frontier_state, self) is not None:
                     continue
 
-                reference.execute_sequence(reference.initial_state, frontier_state_access)
+                reference.execute_sequence(
+                    reference.initial_state, frontier_state_access)
                 state_one = reference.current_state
 
-                reference.execute_sequence(reference.initial_state, basis_state_access)
+                reference.execute_sequence(
+                    reference.initial_state, basis_state_access)
                 state_two = reference.current_state
 
                 sep_seq = self.find_distinguishing_seq_partial(reference,
-                    state_one, state_two, self.alphabet)
+                                                               state_one, state_two, self.alphabet)
                 if sep_seq and (self.get_successor(frontier_state_access + tuple(sep_seq)) is None or
                                 self.get_successor(basis_state_access + tuple(sep_seq)) is None):
                     return basis_state_access, frontier_state_access, tuple(sep_seq)
@@ -442,12 +451,13 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
         return True
 
     # Functions related to finding the combined model
-    
+
     def add_ref_transitions_to_states(self, reference, reference_id):
         """ 
         Makes a copy of the states of a reference with a unique state id and only transitions with the new input alphabet
         """
-        automaton_state = {'dfa': DfaState, 'mealy': MealyState, 'moore': MooreState}
+        automaton_state = {'dfa': DfaState,
+                           'mealy': MealyState, 'moore': MooreState}
         states = [automaton_state[self.automaton_type](f"s({reference_id},{ref_state})")
                   for ref_state in range(0, len(reference.states))]
         for state_id in range(0, len(reference.states)):
@@ -471,14 +481,16 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
         for state in reference.states:
             state.prefix = reference.get_shortest_path(
                 reference.initial_state, state)
-        self.prefixes_map[reference_id] = [state.prefix for state in reference.states if state.prefix is not None]
+        self.prefixes_map[reference_id] = [
+            state.prefix for state in reference.states if state.prefix is not None]
 
     def compute_characterization_map(self, reference, states):
         """ 
         Computes the separating sequences of a reference model and stores them in a characterization map
         """
         for state, ref_state in zip(states, reference.states):
-            all_sepseqs = state_characterization_set(reference, reference.get_input_alphabet(), ref_state)
+            all_sepseqs = state_characterization_set(
+                reference, reference.get_input_alphabet(), ref_state)
             unique_sepseqs = list(dict.fromkeys(all_sepseqs))
             self.characterization_map[state] = unique_sepseqs
 
@@ -488,11 +500,13 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
         Compute the prefix and characterization maps used during construction of the combined model
         The resulting mealy machine may be partial
         """
-        automaton_class = {'dfa': Dfa, 'mealy': MealyMachine, 'moore': MooreMachine}
+        automaton_class = {'dfa': Dfa,
+                           'mealy': MealyMachine, 'moore': MooreMachine}
         all_states = []
         for reference_id in range(0, len(self.references)):
             reference = self.references[reference_id]
-            overlap = [inp for inp in self.alphabet if inp in reference.get_input_alphabet()]
+            overlap = [
+                inp for inp in self.alphabet if inp in reference.get_input_alphabet()]
             if not overlap:
                 print(
                     f"Warning: reference model {reference_id} has no common inputs and will not be used as a reference.")
@@ -500,10 +514,12 @@ class DelayedErrorAwareAdaptiveObservationTree(DelayedErrorAwareObservationTree)
                 reference_id -= 1
                 continue
 
-            states = self.add_ref_transitions_to_states(reference, reference_id)
+            states = self.add_ref_transitions_to_states(
+                reference, reference_id)
             all_states += states
 
-            self.compute_prefix_map(automaton_class[self.automaton_type](states[0], states), reference_id)
+            self.compute_prefix_map(automaton_class[self.automaton_type](
+                states[0], states), reference_id)
             self.compute_characterization_map(reference, states)
 
         if all_states == []:

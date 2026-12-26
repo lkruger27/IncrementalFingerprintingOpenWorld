@@ -30,10 +30,6 @@ class ErrorAwareCacheTree:
     def step_in_cache_inp(self, inp):
         """
         Preform a step in the cache. If output exist for the current state, return the output
-        Args:
-
-            inp: input
-
         """
         out = None
         self.inputs += (inp,)
@@ -53,11 +49,6 @@ class ErrorAwareCacheTree:
         """
         Preform a step in the cache. If output exist for the current state, and is not the same as `out`, throw
         the non-determinism violation error and abort learning.
-        Args:
-
-            inp: input
-            out: output
-
         """
         self.inputs += (inp,)
         self.outputs += (out,)
@@ -85,15 +76,6 @@ class ErrorAwareCacheTree:
         """
         Check if the result of the membership query for input_seq is cached is in the tree. If it is, return the
         corresponding output sequence.
-
-        Args:
-
-            input_seq: corresponds to the membership query
-
-        Returns:
-
-            outputs associated with inputs if it is in the query, None otherwise
-
         """
         curr_node = self.root_node
 

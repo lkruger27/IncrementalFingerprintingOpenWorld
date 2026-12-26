@@ -2,35 +2,57 @@ import time
 from aalpy.base import Oracle, SUL
 from aalpy.automata.MealyMachine import MealyMachine, MealyState
 from aalpy.utils.HelperFunctions import print_learning_info
-from ErrorAwareCacheSUL import ErrorAwareCacheSUL
 from DelayedErrorAwareObservationTree import DelayedErrorAwareObservationTree
 
 
-def run_Delayed_Error_Aware_Lsharp(alphabet: list, sul: SUL, eq_oracle: Oracle, error_outputs, 
-                           extension_rule='SepSeq', separation_rule="ADS", 
-                           samples=None,
-                           max_learning_rounds=None, return_data=False, print_level=2, budget=None):
+def run_Delayed_Error_Aware_Lsharp(alphabet: list, sul: SUL, eq_oracle: Oracle, error_outputs,
+                                   extension_rule='SepSeq', separation_rule="ADS",
+                                   samples=None,
+                                   max_learning_rounds=None, return_data=False, print_level=2, budget=None):
     """
-    Based on ''Error-awareness Accelerates Active Automata Learning'' and ''State Matching and Multiple References in Adaptive Active Automata Learning'' by Kruger et al.
+    Based on ''Error-awareness Accelerates Active Automata Learning'' by Kruger et al.
 
-     The algorithm learns a Mealy machine using a set of references. These references are used by two procedures 
-    1) Rebuilding which kickstarts the learning process using the references and 
-    2) State Matching which matches the basis states and references states to find new basis states faster.
+    The algorithm uses a set of error outputs to change the definition of the frontier to only include states reached by non error outputs.
 
     Args:
 
-        TODO
+        alphabet: input alphabet
+
+        sul: system under learning
+
+        references: set of (similar) Mealy machines
+
+        eq_oracle: equivalence oracle
+
+        error_outputs: subset of outputs used to skip redundant queries, e.g. 'ConnectionClosed'
+
+        extension_rule: strategy used during the extension rule. Options: None, "SepSeq" (default).
+
+        separation_rule: strategy used during the extension rule. Options: "SepSeq" (default).
+
+        samples: input output traces provided to the learning algorithm. They are added to cache and could reduce
+        total interaction with the system. Syntax: list of [(input_sequence, output_sequence)] or None
+
+        max_learning_rounds: number of learning rounds after which learning will terminate (Default value = None)
+
+        return_data: if True, a map containing all information(runtime/#queries/#steps) will be returned
+            (Default value = False)
+
+        print_level: 0 - None, 1 - just results, 2 - current round and hypothesis size, 3 - educational/debug
+            (Default value = 2)
+
+        budget: max interaction budget, if this budget is exceeded the last hypothesis is returned
+
+    Returns:
+
+        automaton of type automaton_type (dict containing all information about learning if 'return_data' is True)
 
     """
     assert extension_rule in {None, "SepSeq", "ADS"}
     assert separation_rule in {"SepSeq", "ADS"}
-    
-    
-    # if cache_and_non_det_check or samples is not None:
-        # Wrap the sul in the CacheSUL, so that all steps/queries are cached
-    # sul = ErrorAwareCacheSUL(sul)
+
     eq_oracle.sul = sul
-    
+
     ob_tree = DelayedErrorAwareObservationTree(
         alphabet, sul, error_outputs, extension_rule, separation_rule, print_level)
 
@@ -61,7 +83,7 @@ def run_Delayed_Error_Aware_Lsharp(alphabet: list, sul: SUL, eq_oracle: Oracle, 
                 for i in alphabet:
                     st.transitions[i] = st
                     st.output_fun[i] = sul.query([i])
-                hypothesis = MealyMachine(st, [st]) 
+                hypothesis = MealyMachine(st, [st])
             sul.num_steps -= ((sul.num_steps + sul.num_queries) - budget)
             print('not enough budget, taking previous hyp')
             break
@@ -110,4 +132,3 @@ def run_Delayed_Error_Aware_Lsharp(alphabet: list, sul: SUL, eq_oracle: Oracle, 
         return hypothesis, info
 
     return hypothesis
-

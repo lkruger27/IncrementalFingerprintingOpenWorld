@@ -70,9 +70,11 @@ def run_adaptive_Lsharp(alphabet: list, sul: SUL, references: list, eq_oracle: O
     assert references is not None, 'List of reference models is empty. Use L*, KV, L#, or provide models.'
 
     if not rebuilding and not state_matching:
-        raise Exception(f"Use L# instead of Adaptive L# if rebuilding is set to False and state matching to None.")
+        raise Exception(
+            f"Use L# instead of Adaptive L# if rebuilding is set to False and state matching to None.")
 
-    ob_tree = AdaptiveObservationTree(alphabet, sul, references, 'mealy', extension_rule, separation_rule, rebuilding, state_matching)
+    ob_tree = AdaptiveObservationTree(
+        alphabet, sul, references, 'mealy', extension_rule, separation_rule, rebuilding, state_matching)
 
     if cache_and_non_det_check or samples is not None:
         # Wrap the sul in the CacheSUL, so that all steps/queries are cached
@@ -104,7 +106,7 @@ def run_adaptive_Lsharp(alphabet: list, sul: SUL, references: list, eq_oracle: O
                 for i in alphabet:
                     st.transitions[i] = st
                     st.output_fun[i] = sul.query([i])
-                hypothesis = MealyMachine(st, [st]) 
+                hypothesis = MealyMachine(st, [st])
             sul.num_steps -= ((sul.num_steps + sul.num_queries) - budget)
             print('not enough budget, taking previous hyp')
             break
@@ -138,9 +140,8 @@ def run_adaptive_Lsharp(alphabet: list, sul: SUL, references: list, eq_oracle: O
     eq_query_time = round(eq_query_time, 2)
     learning_time = round(total_time - eq_query_time, 2)
 
-
     if not hypothesis:
-        hyp_size = 0 
+        hyp_size = 0
     else:
         hyp_size = hypothesis.size
     info = {

@@ -60,7 +60,6 @@ df['total_symbols'] = df['total_separating_queries'] + df['total_conformance_que
 df = df[df["method"]!="IF-L#"]
 df["method"] = df["method"].replace({"L#":r'R$L^\#_{\mathsf{e}}$', "AL#":r'R$AL^\#_{\mathsf{de}}$', "IF-AL#":r'IF(ADG,Perfect,$AL^\#_{\mathsf{e}}$,$O_{\mathsf{e}}$)'})
 df["benchmark"] = df["benchmark"].replace({"TLS":"TLS", "OPC UA":"OPC UA", "SSH":"SSH", "MQTT":"MQTT", "BLE":"BLE", "BLEDiff":"BLEDiff"})
-print(df["method"])
 
 g = sns.barplot(df, x="benchmark", y="total_symbols", hue="method", errorbar=None)
 g.set_yscale("log")

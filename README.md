@@ -69,6 +69,8 @@ The files `FingerprintingIngredients` contains the IncrementalFingerprinting and
 - "RQ3f": Runs IF with the naive baseline as stated in Table 2.
 -  "All": Runs all experiments needed in the experimental evaluation (not the motivational experiment).
 
+The benchmark names are: 'TLS', 'opcua', 'SSH', 'MQTT', 'BLE' and 'BLEDiff'.
+
 ## Example
 To run the experiments locally, set up a virtual environment (`python3 -m venv venv` and activate it `source ./venv/bin/activate`) and install all libraries by running 
 ```
@@ -90,7 +92,6 @@ Note that:
 - RQ1 needs to be executed to obtain all plots in Section 6, e.g., RQ3e only runs the configuration without error-awareness and to generate the plot RQ1 also needs to be executed. 
 - The motivational experiment is only available for TLS and is always run for 10 seeds, i.e., setting -r has no effect on this experiment.
 - The experiments cannot be replicated for BLEDiff as the models are not publicly available. 
-- Multiprocessing leads to minor variations in the result files.
 
 ## Motivational experiment
 Summarized tables for each experiment, including the motivational experiment can be made using
@@ -140,14 +141,14 @@ Accuracy
  # Correctly Learned Implementations  : 100.0%
 -----------------------------------
 Fingerprinting
- # Queries  : 913
- # Steps    : 3577
+ # Queries  : 930
+ # Steps    : 3767
 Fingerprint Conformance Check
- # Queries  : 81870
- # Steps    : 386057
+ # Queries  : 81821
+ # Steps    : 385803
 Learning
- # Queries  : 1364
- # Steps    : 6255
+ # Queries  : 1253
+ # Steps    : 5934
 -----------------------------------
 ```
 

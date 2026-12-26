@@ -158,18 +158,6 @@ class BudgetRandomWpMethodEqOracle(Oracle):
     """
 
     def __init__(self, alphabet: list, sul: SUL, target, budget, min_length=3, expected_length=8):
-        """
-        Args:
-
-            alphabet: input alphabet
-
-            sul: system under learning
-
-            walks_per_state: number of random walks that should start from each state
-
-            walk_len: length of random walk
-        """
-
         super().__init__(alphabet, sul)
         self.expected_length = expected_length
         self.min_length = min_length
@@ -190,7 +178,6 @@ class BudgetRandomWpMethodEqOracle(Oracle):
             if not hypothesis.characterization_set:
                 hypothesis.characterization_set = [(a,) for a in hypothesis.get_input_alphabet()]
 
-        states_to_cover = []
         for state in hypothesis.states:
             if state.prefix is None:
                 state.prefix = hypothesis.get_shortest_path(hypothesis.initial_state, state)
@@ -220,24 +207,15 @@ class BudgetRandomWpMethodEqOracle(Oracle):
 
 class RandomWpMethodEqOracle(Oracle):
     """
-    Randomized version of the Wp-Method equivalence oracle.
-    Random walks stem from fixed prefix (path to the state). At the end of the random
-    walk an element from the characterization set is added to the test case.
+    Implements the Random Wp-Method inspired by "Complementing Model
+    Learning with Mutation-Based Fuzzing" by Rick Smetsers, Joshua Moerman,
+    Mark Janssen, Sicco Verwer.
+        1) sample uniformly from the states for a prefix
+        2) sample a word of random length
+        3) sample a word from the set of suffixes / state identifiers.
     """
 
     def __init__(self, alphabet: list, sul: SUL, walks_per_state=12, walk_len=12):
-        """
-        Args:
-
-            alphabet: input alphabet
-
-            sul: system under learning
-
-            walks_per_state: number of random walks that should start from each state
-
-            walk_len: length of random walk
-        """
-
         super().__init__(alphabet, sul)
         self.walks_per_state = walks_per_state
         self.random_walk_len = walk_len
@@ -280,27 +258,11 @@ class RandomWpMethodEqOracle(Oracle):
 
 class RandomWordEqOracle(Oracle):
     """
-    Equivalence oracle where queries are of random length in a predefined range.
+    Implements the RandomWord oracle which does a fixed number of walks of uniform length in a predefined range.
     """
 
     def __init__(self, alphabet: list, sul: SUL, num_walks=500, min_walk_len=10, max_walk_len=30,
                  reset_after_cex=True):
-        """
-        Args:
-            alphabet: input alphabet
-
-            sul: system under learning
-
-            num_walks: number of walks to perform during search for cex
-
-            min_walk_len: minimum length of each walk
-
-            max_walk_len: maximum length of each walk
-
-            reset_after_cex: if True, num_walks will be preformed after every counter example, else the total number
-                or walks will equal to num_walks
-        """
-
         super().__init__(alphabet, sul)
         self.num_walks = num_walks
         self.min_walk_len = min_walk_len
@@ -331,8 +293,4 @@ class RandomWordEqOracle(Oracle):
                 return seq
 
         return None
-
-    def reset_counter(self):
-        if self.reset_after_cex:
-            self.num_walks_done = 0
 
